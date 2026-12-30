@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>QMusic</title>
+<meta name="claude:search" content="Prototipo con datos de demostración de QMusic, una app de escritorio para descargar audio. Permite pegar un enlace, elegir formato, ver el progreso, gestionar una biblioteca y ajustar la configuración. Interfaz oscura y minimalista.">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#101014;--side:#0b0b0e;--card:#1a1a20;--line:#2a2a33;--tx:#ededf2;--mut:#93939f;--ac:#a5a0f5;--on:#15122e;--err:#f09a9a;--ok:#8fd0a8;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root[data-theme=light]{--bg:#f6f6f9;--side:#ededf2;--card:#fff;--line:#dcdce4;--tx:#1b1b22;--mut:#656570;--ac:#514ab8;--on:#fff;--err:#a83232;--ok:#22704a;color-scheme:light}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--tx);font:14px/1.5 Manrope,"Segoe UI",sans-serif;display:flex}
+nav{width:200px;flex:none;background:var(--side);padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;padding:0 8px 24px}
+svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.logo svg{width:28px;height:28px;stroke:var(--ac);stroke-width:2.4}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 14px}
+button:hover{border-color:var(--ac)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+nav button{display:flex;gap:10px;align-items:center;border:0;background:none;color:var(--mut);text-align:left}
+nav button[aria-current=page]{background:var(--card);color:var(--tx)}
+.pri{background:var(--ac);color:var(--on);border-color:var(--ac);font-weight:700}
+main{flex:1;overflow:auto;padding:40px 24px}
+.wrap{max-width:720px;margin:auto;display:grid;gap:24px}
+h1{font-size:28px;letter-spacing:-.02em;line-height:1.2}h2{font-size:15px}
+input,select{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%;min-width:0}
+.bar{display:flex;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px}
+.bar input{border:0;font-size:16px}
+.hint{color:var(--mut);margin-top:8px}.err{color:var(--err)}
+.card{background:var(--card);border-radius:12px;padding:16px;display:grid;gap:14px}
+.row{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.grow{flex:1;min-width:0}.grow div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+small{color:var(--mut)}
+.th{width:52px;height:52px;border-radius:8px;flex:none;background:linear-gradient(135deg,hsl(var(--h) 45% 62%),hsl(calc(var(--h) + 60) 40% 28%))}
+.big{width:112px;height:72px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+label{display:grid;gap:5px;color:var(--mut)}label>*{color:var(--tx)}
+progress{width:100%;height:6px;accent-color:var(--ac)}
+#toast{position:fixed;right:16px;bottom:16px;max-width:320px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+#toast:empty{display:none}
+@media(max-width:640px){body{flex-direction:column}nav{width:100%;flex-direction:row;padding:8px;order:2}.logo{padding:0}.logo span{display:none}nav button{flex:1;flex-direction:column;gap:2px;align-items:center;font-size:12px}main{padding:24px 16px}.bar{flex-direction:column}}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main><div class="wrap" id="view"></div></main>
+<div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);
+const icon={inicio:'<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',biblioteca:'<path d="M5 4v16M10 4v16M14 5l5 14"/>',config:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2"/>'};
+const svg=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let S={cfg:{dir:'C:\\Users\\Tu usuario\\Music\\QMusic',fmt:'M4A',q:'Original',theme:'dark',notif:true},
+lib:[]};
+try{const s=JSON.parse(localStorage.getItem('qmusic'));if(s&&s.cfg&&s.lib)S=s}catch(e){}
+const save=()=>{try{localStorage.setItem('qmusic',JSON.stringify(S))}catch(e){}};
+let page='inicio',step='idle',url='',error='',job=null,timer,q='';
+const toast=m=>{$('#toast').textContent=m;clearTimeout(toast.t);toast.t=setTimeout(()=>$('#toast').textContent='',3500)};
+function theme(){const t=S.cfg.theme;document.documentElement.dataset.theme=t==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t}
+matchMedia('(prefers-color-scheme: light)').onchange=theme;
+const L={M4A:'M4A: calidad buena (recomendado)',Opus:'Opus: calidad buena, moderno',MP3:'MP3: compatible con todo',Original:'Original: la del video','320 kbps':'320 kbps: máxima compatibilidad','192 kbps':'192 kbps: calidad buena','128 kbps':'128 kbps: calidad normal'};
+const INFO={M4A:'Buena calidad y compatible con casi todos los dispositivos.',Opus:'Muy buen sonido; algunos reproductores antiguos no lo abren.','320 kbps':'Archivo más pesado. No suena mejor que el original.','192 kbps':'Buen equilibrio entre sonido y tamaño.','128 kbps':'Archivo ligero, con algo de pérdida.'};
+const info=(f,q)=>`<p class="hint">${INFO[f==='MP3'?q:f]}</p>`;
+const opts=(list,v)=>list.map(o=>`<option value="${o}" ${o===v?'selected':''}>${L[o]}</option>`).join('');
+const invoke=window.__TAURI__.core.invoke;
+let F={};
+const places=()=>({QMusic:S.cfg.dir,...F,'Otra carpeta':''});
+const path=j=>j.l==='Otra carpeta'?(j.other||'').trim():places()[j.l||'QMusic'];
+const where=j=>`<div>Guardar en</div><div style="display:flex;flex-wrap:wrap;gap:8px">${Object.keys(places()).map(k=>`<button data-a="place" data-l="${k}" aria-pressed="${k===(j.l||'QMusic')}" class="${k===(j.l||'QMusic')?'pri':''}">${k}</button>`).join('')}</div>${j.l==='Otra carpeta'?`<button data-a="pick">Elegir carpeta</button><small>${esc(j.other||'')}</small>`:`<small>${esc(path(j)||'Conecta una memoria USB y vuelve a pulsar Mi USB')}</small>`}`;
+const quals=f=>f==='MP3'?['320 kbps','192 kbps','128 kbps']:['Original'];
+const item=(x,i,lib)=>`<div class="row"><div class="th" style="--h:${x.h};${x.img?`background:url('${encodeURI(x.img)}') center/cover`:''}"></div><div class="grow"><div>${esc(x.n)}</div><small>${x.f}, ${x.d}</small></div>${lib?`<button data-a="open" data-i="${i}">Abrir ubicación</button><button data-a="del" data-i="${i}">Eliminar</button>`:'<small style="color:var(--ok)">Completada</small>'}</div>`;
+function home(){
+let h=`<h1>Tu audio, en un paso</h1><div><form class="bar" id="f"><input id="url" aria-label="Enlace de YouTube" placeholder="https://youtube.com/watch?v=…" value="${esc(url)}" ${step==='busy'?'disabled':''}><button class="pri" ${step==='busy'||step==='load'?'disabled':''}>Continuar</button></form><p class="hint ${error?'err':''}" role="alert">${error||'Pega un enlace para comenzar'}</p></div>`;
+if(step==='load')h+='<div class="card"><p>Buscando información del video…</p><progress></progress></div>';
+if(step==='ready'){const c=job;h+=`<div class="card"><div style="display:flex;gap:14px"><img alt="" src="${esc(c.img)}" width="112" style="border-radius:8px;align-self:start"><div><h2>${esc(c.title)}</h2><small>${esc(c.channel)}<br>Duración ${esc(c.dur)}</small></div></div><button data-a="usb" aria-pressed="${c.f==='MP3'&&c.q==='192 kbps'}" ${c.f==='MP3'&&c.q==='192 kbps'?'style="border-color:var(--ac)"':''}>${c.f==='MP3'&&c.q==='192 kbps'?'✓ Lista para USB (MP3, 192 kbps)':'Mejor opción para USB'}</button><small>Para autos, bocinas y televisores con puerto USB.</small><div class="two"><label>Formato<select id="fmt">${opts(['M4A','Opus','MP3'],c.f)}</select></label><label>Calidad<select id="ql">${opts(quals(c.f),c.q)}</select></label></div>${info(c.f,c.q)}<label>Nombre del archivo<input id="name" value="${esc(c.n)}"></label>${where(c)}<button class="pri" data-a="go">Descargar</button></div>`}
+if(step==='busy')h+=`<div class="card"><h2>${esc(job.n)}</h2><progress id="pg" max="100" value="${job.p}"></progress><div style="display:flex;justify-content:space-between;align-items:center"><span id="st"></span><button data-a="cancel">Cancelar</button></div></div>`;
+if(step==='done')h+=`<div class="card"><h2 style="color:var(--ok)">Descarga completada</h2><p>${esc(job.n)}.${job.f.toLowerCase()} se guardó en ${esc(path(job))}.</p><button data-a="new">Descargar otro</button></div>`;
+return h+`<section><h2>Descargas recientes</h2>${S.lib.slice(0,3).map((x,i)=>item(x,i)).join('')||'<p class="hint">Aquí aparecerán tus descargas.</p>'}</section>`}
+function library(){const l=S.lib.map((x,i)=>[x,i]).filter(([x])=>x.n.toLowerCase().includes(q.toLowerCase()));
+return l.map(([x,i])=>item(x,i,1)).join('')||`<p class="hint">${q?'No hay archivos con ese nombre. Prueba con otra palabra.':'Tu biblioteca está vacía. Descarga algo desde Inicio.'}</p>`}
+function settings(){const c=S.cfg;return `<h1>Configuración</h1><div class="card"><label>Carpeta de destino<input data-c="dir" value="${esc(c.dir)}"></label><div class="two"><label>Formato predeterminado<select data-c="fmt">${opts(['M4A','Opus','MP3'],c.fmt)}</select></label><label>Calidad predeterminada<select data-c="q">${opts(quals(c.fmt),c.q)}</select></label></div>${info(c.fmt,c.q)}<label>Tema<select data-c="theme">${[['dark','Oscuro'],['light','Claro'],['system','Igual que Windows']].map(([v,t])=>`<option value="${v}" ${v===c.theme?'selected':''}>${t}</option>`).join('')}</select></label><label style="display:flex;gap:10px"><input type="checkbox" data-c="notif" style="width:auto" ${c.notif?'checked':''}>Avisarme cuando termine una descarga</label></div>`}
+function render(){theme();
+$('#nav').innerHTML=`<div class="logo">${svg('<circle cx="11" cy="11" r="8"/><path d="M11 7v7m-3-3l3 3 3-3M15 15l6 6"/>')}<span>QMusic</span></div>`+[['inicio','Inicio'],['biblioteca','Biblioteca'],['config','Configuración']].map(([k,t])=>`<button data-p="${k}" ${k===page?'aria-current="page"':''}>${svg(icon[k])}${t}</button>`).join('');
+$('#view').innerHTML=page==='inicio'?home():page==='config'?settings():`<h1>Biblioteca</h1><input id="search" type="search" placeholder="Buscar por nombre" aria-label="Buscar" value="${esc(q)}"><div id="list">${library()}</div>`;status()}
+function status(){if(!$('#pg'))return;const p=job.p;$('#pg').value=p;$('#st').textContent=`${p}% · ${p<15?'Preparando':p<80?'Descargando audio':p<95?'Procesando':'Guardando'}`}
+async function refresh(){try{F=await invoke('folders');if(!S.cfg.dir||S.cfg.dir.includes('Tu usuario'))S.cfg.dir=F['Música']+'\\QMusic'}catch(e){toast(String(e))}}
+document.addEventListener('submit',async e=>{e.preventDefault();url=$('#url').value.trim();error='';if(!url){error='Falta el enlace. Pégalo y pulsa Continuar.';return render()}
+step='load';render();try{await refresh();const v=await invoke('preview',{url});job={...v,url,n:v.title.replace(/[<>:"\/\\|?*]/g,'').slice(0,120),f:S.cfg.fmt,q:S.cfg.q,p:0};step='ready'}catch(x){step='idle';error=esc(x)}render()});
+async function run(){const j=job,dir=path(j);j.p=0;try{const file=await invoke('download',{url:j.url,fmt:j.f,quality:j.q,name:j.n,dir});S.lib.unshift({n:j.n,f:j.f,d:new Date().toLocaleDateString('es-MX'),h:265,img:j.img,dir,file});save();step='done';if(S.cfg.notif)toast('Descarga completada')}catch(x){step='ready';error=j.stop?'':esc(x);j.stop=false}render()}
+window.__TAURI__.event.listen('progress',e=>{if(job){job.p=Math.round(e.payload);status()}});
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+if(b.dataset.p){page=b.dataset.p;return render()}
+const a=b.dataset.a,i=+b.dataset.i;if(!a)return;
+if(a==='go'){job.n=job.n.replace(/[<>:"\/\\|?*]/g,'').trim();if(!job.n){toast('Escribe un nombre para el archivo.');return}if(!path(job)){toast('Escribe la ruta de la carpeta donde quieres guardar.');return}error='';step='busy';run()}
+if(a==='cancel'){job.stop=true;invoke('cancel');return}
+if(a==='pick'){invoke('pick_folder').then(d=>{if(d){job.other=d;render()}});return}
+if(a==='new'){step='idle';url=''}
+if(a==='usb'){job.f='MP3';job.q='192 kbps';job.l='Mi USB'}
+if(a==='place')job.l=b.dataset.l;
+if(a==='open')return invoke('open_folder',{path:S.lib[i].file}).catch(x=>toast(String(x)));
+if(a==='del'){const[x]=S.lib.splice(i,1);save();toast(`Registro eliminado: ${x.n}. El archivo no se borra.`)}
+render()});
+document.addEventListener('input',e=>{const t=e.target;
+if(t.id==='url')url=t.value;
+if(t.id==='name')job.n=t.value;
+
+if(t.id==='ql')job.q=t.value;
+if(t.id==='search'){q=t.value;$('#list').innerHTML=library()}});
+document.addEventListener('change',e=>{const t=e.target,k=t.dataset.c;
+if(t.id==='fmt'){job.f=t.value;job.q=quals(job.f)[0];render()}
+if(t.id==='ql'){job.q=t.value;render()}
+if(k){S.cfg[k]=t.type==='checkbox'?t.checked:t.value.trim()||S.cfg[k];if(k==='fmt')S.cfg.q=quals(S.cfg.fmt)[0];save();render();toast('Cambio guardado')}});
+render();refresh().then(render);
+</script>
+</body>
+</html>

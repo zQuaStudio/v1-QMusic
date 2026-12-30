@@ -1,0 +1,4 @@
+{"productName":"QMusic","version":"1.0.0","identifier":"com.qmusic.app",
+"build":{"frontendDist":"../src"},
+"app":{"withGlobalTauri":true,"security":{"csp":null},"windows":[{"title":"QMusic","width":1000,"height":720,"minWidth":420,"minHeight":560}]},
+"bundle":{"active":true,"resources":{"bin/*":"bin/"},"targets":["nsis"],"icon":["icons/icon.ico"]}}
